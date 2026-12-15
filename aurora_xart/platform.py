@@ -23,6 +23,8 @@ T6020 = Profile("T6020/J414s", "M2 Pro/Max", 1, "warm")
 T8140 = Profile("T8140/J700", "A18 Pro (MacBook Neo)", 0, "warm")
 T8112 = Profile("T8112/J415", "M2", 1, "warm")
 T8122 = Profile("T8122/J613", "M3", 1, "warm")
+T6030 = Profile("T6030", "M3 Pro", 1, "warm")
+T6031 = Profile("T6031", "M3 Max", 1, "warm")
 T6040 = Profile("T6040/J616s", "M4 Pro", 1, "warm")
 T6041 = Profile("T6041/J614c, J616c", "M4 Max", 1, "warm")
 T6050 = Profile("T6050/J714s, K116s, J716c", "M5 Pro/Max", 1, "warm")
@@ -53,6 +55,10 @@ def select(compatible: list[str]) -> Profile | None:
         return T8112
     if has("apple,t8122"):
         return T8122
+    if has("apple,t6030"):
+        return T6030
+    if has("apple,t6031") or has("apple,t6034"):
+        return T6031
     if has("apple,t6040"):
         return T6040
     if has("apple,t6041"):
