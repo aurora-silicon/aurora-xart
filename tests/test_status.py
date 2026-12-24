@@ -6,6 +6,7 @@ import os
 import unittest
 
 from fakemac import SECRET, WRAPPED, FakeMac
+from aurora_xart import platform
 from aurora_xart.formats import Unfinished
 
 
@@ -326,34 +327,71 @@ class Configuration(Base):
         self.assertIn("not-apple-silicon", self.codes(data))
 
     def test_running_driver_profile_overrides_unknown_static_table(self):
-        # A Mac whose SoC is not in platform.select() yet (e.g. M6/T8152):
-        # the running driver's diag/profile is authoritative, not "does not bind".
-        m = self.mac("m6")
+        # A Mac whose SoC is not in platform.select() yet: the running
+        # driver's diag/profile is authoritative, not "does not bind".
+        m = self.mac("m6", profile="T9999/J999")
+        m.write("/proc/device-tree/compatible", b"apple,j999\0apple,t9999\0apple,arm-platform\0")
         m.committed()
         m.guard_list(1)
         rc, data = self.status(m)
         self.assertEqual(rc, 0)
         self.assertEqual(data["verdict"], "ok")
-        self.assertEqual(data["platform"]["chip"], "M6")
-        self.assertEqual(data["platform"]["profile"], "T8152/J804")
+        self.assertIsNone(data["platform"]["chip"])
+        self.assertEqual(data["platform"]["profile"], "T9999/J999")
         self.assertIsNone(data["platform"]["guard_default"])
         self.assertNotIn("no-profile", self.codes(data))
         rc, out, _ = m.run("status")
         self.assertEqual(rc, 0)
-        self.assertIn("T8152/J804, warm boot, reported by driver", out)
+        self.assertIn("T9999/J999, warm boot, reported by driver", out)
         self.assertNotIn("does not bind", out)
         self.assertIn("Nothing wrong found.", out)
 
     def test_unlisted_soc_without_driver_reports_no_profile(self):
-        m = self.mac("m6", driver=False)
+        # The M1 Ultra: profile.rs `select` refuses it too.
+        m = self.mac("m1", driver=False)
+        m.write("/proc/device-tree/compatible", b"apple,j375d\0apple,t6002\0apple,arm-platform\0")
         rc, data = self.status(m)
         self.assertEqual(rc, 0)
-        self.assertEqual(data["platform"]["chip"], "M6")
+        self.assertEqual(data["platform"]["chip"], "M1 Ultra")
         self.assertIsNone(data["platform"]["profile"])
         finding = self.codes(data)["no-profile"]
-        self.assertIn("(M6)", finding["message"])
+        self.assertIn("(M1 Ultra)", finding["message"])
         rc, out, _ = m.run("status")
         self.assertIn("none: the driver does not bind on this Mac", out)
+
+    def test_every_named_chip_has_a_profile(self):
+        # A chip added to CHIPS but forgotten in select() reads as "does not
+        # bind". These two have no profile in profile.rs either.
+        without = {soc for soc in platform.CHIPS if platform.select([f"apple,{soc}"]) is None}
+        self.assertEqual(without, {"t6002", "t6032"})
+
+    def test_m2_ultra_and_m6_with_the_driver(self):
+        for board, profile in (("m2ultra", "T6020/J414s"), ("m6", "T8152/J804")):
+            with self.subTest(board):
+                m = self.mac(board)
+                m.committed()
+                m.guard_list(1)
+                rc, data = self.status(m)
+                self.assertEqual(rc, 0)
+                self.assertEqual(data["verdict"], "ok")
+                self.assertEqual(data["platform"]["guard_default"], 1)
+                _, out, _ = m.run("status")
+                self.assertIn(f"{profile}, warm boot, xART guard default 1", out)
+
+    def test_m2_ultra_and_m6_without_the_driver(self):
+        for board, chip, profile in (("m2ultra", "M2 Ultra", "T6020/J414s"),
+                                     ("m6", "M6", "T8152/J804")):
+            with self.subTest(board):
+                m = self.mac(board, driver=False)
+                _, data = self.status(m)
+                self.assertEqual(data["platform"]["chip"], chip)
+                self.assertEqual(data["platform"]["profile"], profile)
+                self.assertEqual(data["guard"]["level"], 1)
+                self.assertNotIn("no-profile", self.codes(data))
+                self.assertIn("aurora-sep", self.codes(data)["driver-not-running"]["action"])
+                _, out, _ = m.run("status")
+                self.assertIn(f"{profile}, warm boot, xART guard default 1", out)
+                self.assertNotIn("does not bind", out)
 
     def test_m5_and_soc_level_selection_match_profile_rs(self):
         m = self.mac("m5", driver=False)
