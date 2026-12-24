@@ -18,6 +18,8 @@ BOARDS = {
            "Apple MacBook Air (M1, 2020)", "T8103/J313", "0"),
     "m2pro": (["apple,j414s", "apple,t6020", "apple,arm-platform"],
               "Apple MacBook Pro (14-inch, M2 Pro, 2023)", "T6020/J414s", "1"),
+    "m2ultra": (["apple,j475d", "apple,t6022", "apple,arm-platform"],
+                "Apple Mac Studio (M2 Ultra, 2023)", "T6020/J414s", "1"),
     "m3": (["apple,j613", "apple,t8122", "apple,arm-platform"],
            "Apple MacBook Air (13-inch, M3, 2024)", "T8122/J613", "1"),
     "m5": (["apple,j815", "apple,t8142", "apple,arm-platform"],

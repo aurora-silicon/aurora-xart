@@ -169,10 +169,10 @@ kmod passes after them, so the last value wins. A value in
 
 `xart_guard` -1 takes the profile's level (`xart_guard.rs` `level`, line 228;
 `profile.rs`): 0 on T8103/J313, T6000/J316s (M1 family) and T8140/J700
-(MacBook Neo), 1 on T6020 (M2 Pro/Max), T8112 (M2), T8122 (M3), T6040/T6041
-(M4 Pro/Max) and T8132 (M4). `profile.rs` `select` (line 617) picks the
-profile from the root `compatible` list. A level above 2 counts as 2. No
-guard runs while xART writes are disabled.
+(MacBook Neo), 1 on every other profile. `profile.rs` `select` (line 617)
+picks the profile from the root `compatible` list; `aurora_xart/platform.py`
+holds the same list and names the newer kernel commit it follows. A level
+above 2 counts as 2. No guard runs while xART writes are disabled.
 
 ### Obsolete: `xart_writes` and `provision_keybag`
 
