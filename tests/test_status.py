@@ -71,6 +71,48 @@ class StuckIntent(Base):
         self.assertEqual(rc, 1)
         self.assertIn("never listed", self.codes(data)["keybag-intent-stuck"]["message"])
 
+    def test_a_revision_intent_when_driver_failed_is_stuck(self):
+        m = self.mac("m1", keybag="failed", touchid="failed")
+        m.intent(Unfinished("revision", 55497))
+        rc, data = self.status(m)
+        self.assertEqual(rc, 1)
+        self.assertEqual(data["keybag"]["intent"], "Revision(55497)")
+        self.assertIsNone(data["keybag"]["intent_error"])
+        self.assertIsNone(data["keybag"]["problem"])
+        self.assertIsNone(data["keybag"]["retry"])
+        stuck = self.codes(data)["keybag-intent-stuck"]
+        self.assertEqual(stuck["level"], "error")
+        self.assertIn("xART revision 55497", stuck["message"])
+        self.assertIn("linux#9035", stuck["message"])
+        self.assertIn("aurora-xart reset-touchid", stuck["action"])
+        rc, out, _ = m.run("status")
+        self.assertEqual(rc, 1)
+        self.assertIn("Revision(55497); the driver did not send it again", out)
+        self.assertNotIn("mark no driver writes", out)
+
+    def test_a_revision_intent_without_driver_explains_next_boot_check(self):
+        m = self.mac("m1", driver=False)
+        m.intent(Unfinished("revision", 55498))
+        rc, data = self.status(m)
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["keybag"]["intent"], "Revision(55498)")
+        self.assertIsNone(data["keybag"]["retry"])
+        finding = self.codes(data)["keybag-intent-revision"]
+        self.assertEqual(finding["level"], "info")
+        self.assertIn("55498", finding["message"])
+        rc, out, _ = m.run("status")
+        self.assertEqual(rc, 0)
+        self.assertIn("Revision(55498); the driver sends it again if xART revision is unchanged",
+                      out)
+
+    def test_a_revision_intent_with_writes_disabled_will_not_retry(self):
+        m = self.mac("m1", xart="disabled", keybag="failed", touchid="failed")
+        m.intent(Unfinished("revision", 55498))
+        rc, data = self.status(m)
+        self.assertEqual(rc, 1)
+        self.assertIs(data["keybag"]["retry"], False)
+        self.assertIn("read-only", self.codes(data)["keybag-intent-stuck"]["message"])
+
     def test_a_torn_intent_is_stuck(self):
         m = self.mac("m1", keybag="failed")
         m.intent(Unfinished("guarded", 0))

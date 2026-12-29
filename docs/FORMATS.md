@@ -2,9 +2,9 @@
 
 Everything aurora-xart reads is defined by the `apple_sep` driver in
 [aurora-silicon/linux](https://github.com/aurora-silicon/linux), branch
-`integration/aurora`, at commit
-[`a20af80f9233e3be2e74fd52e22b56c8e583b5a6`](https://github.com/aurora-silicon/linux/tree/a20af80f9233e3be2e74fd52e22b56c8e583b5a6)
-(2026-11-07). The file references below are to that commit, under
+`main`, at commit
+[`262597b9c72f6aa642590df1773719fb68559b3d`](https://github.com/aurora-silicon/linux/tree/262597b9c72f6aa642590df1773719fb68559b3d)
+(2026-12-29). The file references below are to that commit, under
 `drivers/soc/apple/` unless they say otherwise; `aurora_xart/formats.py` names
 the same constants. Integers are little-endian.
 
@@ -15,8 +15,8 @@ and this page together, and move the commit here and in
 ## The identity keybag slot: `/var/lib/aurora-sep-keybag.bin`
 
 `keybag.rs`: `KEYBAG_PATH` (line 15), the layout constants (lines 30-72),
-`checksum_input` (130), `read` (149), `decode_mark` (261), `decode_intent`
-(284), `unfinished` (308) and `write_record` (399).
+`checksum_input` (130), `read` (156), `decode_mark` (279), `decode_intent`
+(303), `unfinished` (327) and `write_record` (418).
 
 | Offset | Size | Field |
 | --- | --- | --- |
@@ -48,16 +48,18 @@ when either length is zero or above 0x8000 (`store::MAX_VALUE`, line 15), when
 the file is not exactly header plus both bodies, or when the checksum does not
 match.
 
-An intent's UUID field records Linux's xART guard list when the create was
-sent (`encode_mark`, line 248): `AXGI`, then 1 if a guard ran or 0 if not,
-three zero bytes, and the list's entry count as a 64-bit integer. Drivers that
-predate the mark left the field zero.
+An intent's UUID field records Linux's xART state when the create was sent
+(`encode_mark`, line 265): `AXGI`, a kind byte (`0` unguarded without a
+revision, `1` guarded entry count, `2` unguarded xART max revision since
+aurora-silicon/linux#9035), three zero bytes, and the 64-bit integer value.
+Drivers that predate the mark left the field zero.
 
 | UUID field | Intent (`Unfinished`, `xart_guard.rs`) |
 | --- | --- |
 | all zero | `Unmarked`: an older driver |
 | `AXGI` 00 000000, count 0 | `Unguarded`: no guard ran |
 | `AXGI` 01 000000, count n | `Guarded(n)`: the list had n entries |
+| `AXGI` 02 000000, rev r | `Revision(r)`: no guard ran, xART max revision was r |
 
 `unfinished` decodes an intent only if the file is exactly 0x34 bytes, both
 lengths are zero, the padding is zero and the checksum matches; otherwise the
@@ -65,19 +67,21 @@ intent cannot be judged and stays ambiguous.
 
 ### When the driver sends an unfinished create again
 
-`sks.rs` `sks_retry_unfinished_create` (line 635) asks
-`xart_guard.rs` `may_retry_create` (line 153), passing the length of Linux's
+`sks.rs` `sks_retry_unfinished_create` (line 700) asks
+`xart_guard.rs` `may_retry_create` (line 286), passing the length of Linux's
 list as the guard loaded it this boot (`None` when no guard runs or the list
-could not be loaded):
+could not be loaded) and the xART store's `revision_at_load` (`None` when the
+store is read-only):
 
-| Intent | List now | Sent again? |
+| Intent | List / xART revision now | Sent again? |
 | --- | --- | --- |
-| any | none (no guard, or no list) | no |
-| `Guarded(n)` | n | yes |
-| `Guarded(n)` | not n | no: the list grew (a record may exist) or was rolled back |
-| `Unmarked` | 0 | yes |
-| `Unmarked` | more than 0 | no |
+| `Guarded(n)` | list n | yes |
+| `Guarded(n)` | list none or not n | no: no guard, or the list grew or was rolled back |
+| `Unmarked` | list 0 | yes |
+| `Unmarked` | list none or > 0 | no |
 | `Unguarded` | any | no |
+| `Revision(r)` | xART revision r (writable) | yes |
+| `Revision(r)` | xART revision != r or read-only | no: an xART write occurred or the store is read-only |
 
 When it is not sent again the driver logs "an earlier CREATE_KEYBAG never
 completed and may have left a bag (intent ..., xART guard list ...)", then
