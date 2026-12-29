@@ -13,7 +13,7 @@ import struct
 import zlib
 from dataclasses import dataclass, field
 
-KERNEL_COMMIT = "a20af80f9233e3be2e74fd52e22b56c8e583b5a6"
+KERNEL_COMMIT = "262597b9c72f6aa642590df1773719fb68559b3d"
 
 
 def crc16_ccitt_false(data: bytes) -> int:
@@ -54,15 +54,17 @@ MARK_MAGIC = b"AXGI"
 
 @dataclass(frozen=True)
 class Unfinished:
-    """What an intent recorded about Linux's list (xart_guard.rs `Unfinished`)."""
+    """What an intent recorded about Linux's xART state (xart_guard.rs `Unfinished`)."""
 
-    kind: str  # "unmarked", "unguarded" or "guarded"
+    kind: str  # "unmarked", "unguarded", "guarded" or "revision"
     entries: int = 0
 
     def __str__(self) -> str:
         # As the kernel log prints it.
         if self.kind == "guarded":
             return f"Guarded({self.entries})"
+        if self.kind == "revision":
+            return f"Revision({self.entries})"
         return self.kind.capitalize()
 
     def describe(self) -> str:
@@ -72,13 +74,19 @@ class Unfinished:
                 return "sent under the xART guard while Linux's list was empty"
             entries = "entry" if n == 1 else "entries"
             return f"sent under the xART guard with {n} {entries} in Linux's list"
+        if self.kind == "revision":
+            return f"sent with no xART guard running at xART revision {self.entries}"
         if self.kind == "unguarded":
             return "sent with no xART guard running"
         return "written by a driver that did not record Linux's list"
 
 
-def may_retry_create(unfinished: Unfinished, listed: int | None) -> bool:
+def may_retry_create(
+    unfinished: Unfinished, listed: int | None, revision: int | None = None
+) -> bool:
     """xart_guard.rs `may_retry_create`: may an unfinished create be sent again?"""
+    if unfinished.kind == "revision":
+        return revision is not None and revision == unfinished.entries
     if listed is None:
         return False
     if unfinished.kind == "guarded":
@@ -100,9 +108,13 @@ def keybag_checksum_input(state: int, wrapped: bytes, uuid: bytes, secret: bytes
 def encode_mark(unfinished: Unfinished) -> bytes:
     if unfinished.kind == "unmarked":
         return bytes(UUID_LEN)
-    guarded = 1 if unfinished.kind == "guarded" else 0
-    entries = unfinished.entries if guarded else 0
-    return MARK_MAGIC + bytes([guarded, 0, 0, 0]) + struct.pack("<Q", entries)
+    if unfinished.kind == "guarded":
+        kind, value = 1, unfinished.entries
+    elif unfinished.kind == "revision":
+        kind, value = 2, unfinished.entries
+    else:
+        kind, value = 0, 0
+    return MARK_MAGIC + bytes([kind, 0, 0, 0]) + struct.pack("<Q", value)
 
 
 def decode_mark(uuid: bytes) -> Unfinished | None:
@@ -110,11 +122,13 @@ def decode_mark(uuid: bytes) -> Unfinished | None:
         return Unfinished("unmarked")
     if uuid[:4] != MARK_MAGIC or uuid[5:8] != bytes(3):
         return None
-    entries = struct.unpack("<Q", uuid[8:16])[0]
-    if uuid[4] == 0 and entries == 0:
+    value = struct.unpack("<Q", uuid[8:16])[0]
+    if uuid[4] == 0 and value == 0:
         return Unfinished("unguarded")
     if uuid[4] == 1:
-        return Unfinished("guarded", entries)
+        return Unfinished("guarded", value)
+    if uuid[4] == 2:
+        return Unfinished("revision", value)
     return None
 
 

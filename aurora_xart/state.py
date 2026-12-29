@@ -97,6 +97,10 @@ class State:
         """Whether the driver sends an unfinished create again, or None."""
         if self.keybag is None or self.keybag.intent is None:
             return None
+        if self.keybag.intent.kind == "revision":
+            # Host files do not carry xART's current max revision; only a
+            # read-only store is known not to retry here.
+            return False if self.writes_disabled else None
         if not self.guard.listed_known:
             return None
         return formats.may_retry_create(self.keybag.intent, self.guard.listed)
@@ -245,6 +249,12 @@ def _stuck_reason(state: State) -> str:
     if intent.kind == "unguarded":
         return ("it was sent with no xART guard running, so the records the enclave made then "
                 "were never listed")
+    if intent.kind == "revision":
+        if state.writes_disabled:
+            return ("xART writes are disabled this boot, so the store is read-only and cannot "
+                    "check whether xART's max revision stayed unchanged")
+        return (f"it was {intent.describe()}, and either xART's max revision has moved since or "
+                "the running kernel predates aurora-silicon/linux#9035")
     if g.level == 0:
         param = state.params["xart_guard"]
         if param.value == 0:
@@ -347,7 +357,23 @@ def diagnose(state: State) -> list[Finding]:
                                "The enclave refused the last keybag create, so nothing was "
                                "created; the driver tries again at the next boot."))
         elif kb.driver_read == "EEXIST" and kb.state_name == "intent":
-            if state.retry is True:
+            if kb.intent is not None and kb.intent.kind == "revision":
+                if state.writes_disabled or (state.driver_running and d.get("keybag") == "failed"):
+                    out.append(Finding(
+                        "error", "keybag-intent-stuck",
+                        "An earlier keybag create never finished, and the driver cannot prove it "
+                        f"left no bag: {_stuck_reason(state)}. So it refuses to create another, "
+                        "on every boot (\"identity keybag state is ambiguous: EEXIST\"), and "
+                        "Touch ID and trusted keys stay down.", RESET_HINT))
+                else:
+                    out.append(Finding(
+                        "info", "keybag-intent-revision",
+                        f"An earlier keybag create never finished (intent {kb.intent}); "
+                        "aurora-xart does not read xART directly, so the driver checks on the "
+                        f"next boot whether xART's max revision is still {kb.intent.entries} and "
+                        "sends the create again if unchanged.",
+                        "Reboot, then check `journalctl -b -k | grep apple_sep`."))
+            elif state.retry is True:
                 out.append(Finding(
                     "info", "keybag-intent-retry",
                     f"An earlier keybag create never finished, but Linux's list shows it left "

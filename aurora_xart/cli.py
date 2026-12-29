@@ -180,8 +180,13 @@ def _keybag_text(s: st.State) -> str:
     if kb.state_name == "intent":
         if kb.intent is None:
             return f"intent, damaged ({kb.problem})"
-        retry = {True: "the driver sends it again", False: "the driver will not send it again",
-                 None: "needs root to judge"}[s.retry]
+        if kb.intent.kind == "revision" and s.retry is None:
+            retry = ("the driver did not send it again"
+                     if s.driver_running and s.diag.get("keybag") == "failed"
+                     else "the driver sends it again if xART revision is unchanged")
+        else:
+            retry = {True: "the driver sends it again", False: "the driver will not send it again",
+                     None: "needs root to judge"}[s.retry]
         return f"intent: an unfinished create, {kb.intent.describe()}\n({kb.intent}; {retry})"
     return f"{kb.state_name}: {kb.problem}"
 

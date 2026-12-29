@@ -17,7 +17,9 @@ class Checksums(unittest.TestCase):
 
 class Keybag(unittest.TestCase):
     MARKS = [Unfinished("unmarked"), Unfinished("unguarded"), Unfinished("guarded", 0),
-             Unfinished("guarded", 7), Unfinished("guarded", 2**64 - 1)]
+             Unfinished("guarded", 7), Unfinished("guarded", 2**64 - 1),
+             Unfinished("revision", 0), Unfinished("revision", 55498),
+             Unfinished("revision", 2**64 - 1)]
 
     def intent(self, unfinished):
         return f.keybag_record(f.STATE_INTENT, uuid=f.encode_mark(unfinished))
@@ -43,6 +45,7 @@ class Keybag(unittest.TestCase):
 
     def test_the_kernel_log_spelling(self):
         self.assertEqual(str(Unfinished("guarded", 0)), "Guarded(0)")
+        self.assertEqual(str(Unfinished("revision", 55497)), "Revision(55497)")
         self.assertEqual(str(Unfinished("unmarked")), "Unmarked")
         self.assertEqual(str(Unfinished("unguarded")), "Unguarded")
 
@@ -110,18 +113,29 @@ class Keybag(unittest.TestCase):
         self.assertEqual((slot.driver_read, slot.state_name), ("EEXIST", "unknown"))
 
     def test_may_retry_create_matches_the_driver(self):
-        G, U, N = (lambda n: Unfinished("guarded", n)), Unfinished("unmarked"), \
-            Unfinished("unguarded")
-        self.assertTrue(f.may_retry_create(G(0), 0))
-        self.assertTrue(f.may_retry_create(G(3), 3))
-        self.assertFalse(f.may_retry_create(G(3), 4))
-        self.assertFalse(f.may_retry_create(G(3), 2))
-        self.assertFalse(f.may_retry_create(G(3), None))
+        def g(n):
+            return Unfinished("guarded", n)
+
+        def r(rev):
+            return Unfinished("revision", rev)
+
+        U, N = Unfinished("unmarked"), Unfinished("unguarded")
+        self.assertTrue(f.may_retry_create(g(0), 0))
+        self.assertTrue(f.may_retry_create(g(3), 3))
+        self.assertFalse(f.may_retry_create(g(3), 4))
+        self.assertFalse(f.may_retry_create(g(3), 2))
+        self.assertFalse(f.may_retry_create(g(3), None))
         self.assertFalse(f.may_retry_create(U, None))
         self.assertFalse(f.may_retry_create(N, 0))
         self.assertFalse(f.may_retry_create(N, None))
         self.assertTrue(f.may_retry_create(U, 0))
         self.assertFalse(f.may_retry_create(U, 1))
+        self.assertTrue(f.may_retry_create(r(55498), None, 55498))
+        self.assertTrue(f.may_retry_create(r(0), None, 0))
+        self.assertFalse(f.may_retry_create(r(55498), None, 55499))
+        self.assertFalse(f.may_retry_create(r(55498), None, 55497))
+        self.assertFalse(f.may_retry_create(r(55498), None, None))
+        self.assertFalse(f.may_retry_create(r(55498), 0))
 
 
 class GuardList(unittest.TestCase):
